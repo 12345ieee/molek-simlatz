@@ -4,6 +4,7 @@
 #include "geometry.hpp"
 #include "instr.hpp"
 #include "parts.hpp"
+#include "puzzle.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <stdexcept>
@@ -35,6 +36,20 @@ void sim_state::flood_fill_movement_molecule(uint8_t pos, std::array<uint16_t, 2
         auto offset = dir_to_offset[dir];
         if ((bonds & 3) > 0 && emitter_map[(uint8_t)(pos + offset)] == 0) {
             flood_fill_movement_molecule((uint8_t)(pos + offset), emitter_map, value, atom_i, atom_poss);
+        }
+        bonds >>= 2;
+    }
+}
+
+void sim_state::flood_fill_min_molecule_pos(uint8_t pos, std::array<uint8_t, 200>& visited, uint8_t& min) {
+    visited[pos] = 1;
+    min = std::min(pos, min);
+    atom atom = atom_buf[pos];
+    auto bonds = atom.bonds;
+    for (int dir = 0; dir < 6; dir++) {
+        auto offset = dir_to_offset[dir];
+        if ((bonds & 3) > 0 && visited[(uint8_t)(pos + offset)] == 0) {
+            flood_fill_min_molecule_pos((uint8_t)(pos + offset), visited, min);
         }
         bonds >>= 2;
     }
@@ -337,19 +352,37 @@ void sim_state::step() {
         if (get_atom(hit_pos) == WALL) {
             continue;
         }
-        flood_fill_erase_molecule(hit_pos);
-        // TODO: check output (should be done before erasing)
-        // Doable in O(n), though the easy idea would require 6 scans in worse case.
-        // Preprocessing the output molecule in a suffix-array-ish way can reduce that into one scan,
-        // but this preprocess is not simple (for me), so it's a decision that if it's worth it to
-        // do the optimization, as this check will only happen 120 times each sim.
-        //
-        // This will affect how I am storing the puzzle data, and there isn't a small number of puzzles.
-        // Should be decided before setting up puzzles.
-        // Main problem is that changing it after all puzzles are implemented is super tedious.
         if (get_curr_instr(emitter_i) == output) {
             outputs++;
+            uint8_t min_pos = 255;
+            {
+                std::array<uint8_t, 200> visited = {0};
+                flood_fill_min_molecule_pos(hit_pos, visited, min_pos);
+            }
+            uint16_t target_begin = puzzles[puzzle_id].target_begin;
+            uint8_t variants = puzzles[puzzle_id].target_variants;
+            uint8_t target_atoms = puzzles[puzzle_id].atoms;
+            bool matches_any = false;
+            for (int v = 0; v < variants; v++) {
+                bool matches = true;
+                for (int a = 0; a < target_atoms; a++) {
+                    int atom_i = target_begin + v * target_atoms + a;
+                    uint8_t pos = puzzle_target_pos_buf[atom_i] + min_pos;
+                    if (puzzle_target_buf[atom_i] != get_atom(pos)) { // It is possible that the offsetted position lies out of the board
+                        matches = false;
+                        break;
+                    }
+                }
+                if (matches) {
+                    matches_any = true;
+                    break;
+                }
+            }
+            if (!matches_any) {
+                throw std::runtime_error("Incorrect Product");
+            }
         }
+        flood_fill_erase_molecule(hit_pos);
     }
 
     // slide emitters
@@ -392,6 +425,9 @@ sim_state sim_state::from_solution_file(const char* path) {
         throw std::runtime_error("Unsupported version");
     }
     int32_t _puzzle_id = reader.read_int32_le();
+    if (_puzzle_id < 0 || _puzzle_id >= 80 || puzzles[_puzzle_id].available_precursors == 0) {
+        throw std::runtime_error("Invalid Puzzle ID");
+    }
     reader.skip_string();
     int32_t metric_count = reader.read_int32_le();
     int32_t _metrics[3] = {-1, -1, -1};
@@ -418,8 +454,11 @@ sim_state sim_state::from_solution_file(const char* path) {
             if (precursor_id < 0 || precursor_id >= 23) {
                 throw std::runtime_error("Invalid Precursor ID");
             }
+            if ((puzzles[_puzzle_id].available_precursors & (1 << precursor_id)) == 0) {
+                throw std::runtime_error("Precursor not allowed by this puzzle");
+            }
             _precursors[_precursor_count++] = {(uint8_t)precursor_id, dir, pos};
-            // TODO: Check availability in puzzle, check overlapping, bonds check
+            // TODO: Check overlapping, bounds check
         } else {
             int32_t emitter_id = reader.read_int32_le();
             if (emitter_id < 0 || emitter_id >= 6) {

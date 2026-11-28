@@ -67,6 +67,7 @@ class sim_state {
     inline atom get_atom(uint8_t pos);
     inline uint8_t get_curr_instr(uint8_t emitter_id);
     void flood_fill_movement_molecule(uint8_t pos, std::array<uint16_t, 200> &emitter_map, uint16_t value, uint8_t &atom_i, std::array<uint8_t, 127> &atom_buf);
+    void flood_fill_min_molecule_pos(uint8_t pos, std::array<uint8_t, 200>& visited, uint8_t& min);
     void flood_fill_erase_molecule(uint8_t pos);
 
 sim_state(const std::array<uint8_t, 6 * 24> instrs,

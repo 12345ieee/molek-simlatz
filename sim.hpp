@@ -5,6 +5,7 @@
 #include "parts.hpp"
 #include <array>
 #include <cstdint>
+#include <istream>
 
 /*
  * The board is stored virtually in a 16 * 16 buffer. For a hex board with side length 7, it looks like this:
@@ -86,6 +87,8 @@ public:
     const uint8_t metric_parts;
     const uint8_t metric_instrs;
     static sim_state from_solution_file(const char* path);
+    static sim_state from_data(const char* data, size_t length);
+    void simulate(uint64_t timeout);
     const std::array<atom, 200>& get_board_buf() const {
         return atom_buf;
     }
@@ -96,6 +99,8 @@ public:
     uint64_t get_cycles() const {
         return cycles;
     }
+private:
+    static sim_state from_istream(std::istream& input);
 };
 
 #endif

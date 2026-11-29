@@ -55,13 +55,14 @@ void sim_state::flood_fill_min_molecule_pos(uint8_t pos, std::array<uint8_t, 200
     }
 }
 
-void sim_state::flood_fill_erase_molecule(uint8_t pos) {
+void sim_state::flood_fill_erase_molecule(uint8_t pos, std::array<uint8_t, 200>& erased) {
     auto bonds = atom_buf[pos].bonds;
     atom_buf[pos] = EMPTY_CELL;
+    erased[pos] = 1;
     for (int dir = 0; dir < 6; dir++) {
         auto offset = dir_to_offset[dir];
         if ((bonds & 3) > 0 && atom_buf[(uint8_t)(pos + offset)] != EMPTY_CELL) {
-            flood_fill_erase_molecule((uint8_t)(pos + offset));
+            flood_fill_erase_molecule((uint8_t)(pos + offset), erased);
         }
         bonds >>= 2;
     }
@@ -341,13 +342,22 @@ void sim_state::step() {
     }
 
     // erase or output
+    std::array<uint8_t, 200> erased = {0};
     for (int i = 0; i < emitters_by_phase_count[2]; i++) {
         auto emitter_i = emitters_by_phase[2][i];
         auto emitter = emitters[emitter_i];
         uint8_t emitter_grid_pos = hex_pos_to_emitter_pos[emitter.pos];
         uint8_t offset = dir_to_offset[emitter.dir];
         uint8_t hit_pos = emitter_grid_pos + offset;
-        for (; get_atom(hit_pos) == EMPTY_CELL; hit_pos += offset) {}
+        for (; get_atom(hit_pos) == EMPTY_CELL; hit_pos += offset) {
+            if (erased[hit_pos]) {
+                break;
+            }
+        }
+
+        if (erased[hit_pos]) {
+            continue;
+        }
 
         if (get_atom(hit_pos) == WALL) {
             continue;
@@ -382,7 +392,7 @@ void sim_state::step() {
                 throw std::runtime_error("Incorrect Product");
             }
         }
-        flood_fill_erase_molecule(hit_pos);
+        flood_fill_erase_molecule(hit_pos, erased);
     }
 
     // slide emitters

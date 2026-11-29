@@ -174,6 +174,9 @@ void sim_state::step() {
                 break;
             }
             case shunt_h: {
+                if (atom_buf[hit_pos].get_Hs() == 0) {
+                    break;
+                }
                 sim_remove_H(hit_pos);
                 uint8_t hit_pos2 = hit_pos + offset;
                 for (; get_atom(hit_pos2) == EMPTY_CELL; hit_pos2 += offset) {}

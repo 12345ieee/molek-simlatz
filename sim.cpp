@@ -7,6 +7,7 @@
 #include "puzzle.hpp"
 #include <algorithm>
 #include <cstdint>
+#include <fstream>
 #include <stdexcept>
 #include <utility>
 
@@ -423,7 +424,16 @@ void sim_state::step() {
 }
 
 sim_state sim_state::from_solution_file(const char* path) {
-    byte_reader reader{path};
+    if (strcmp(path, "-") == 0) {
+        return from_istream(std::cin);
+    } else {
+        std::ifstream file_stream{path, std::ios::binary};
+        return from_istream(file_stream);
+    }
+}
+
+sim_state sim_state::from_istream(std::istream& input) {
+    byte_reader reader{input};
 
     std::array<uint8_t, 6 * 24> _instrs;
     uint8_t _instr_len = 0;

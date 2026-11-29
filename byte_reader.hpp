@@ -1,8 +1,10 @@
 #include <array>
 #include <cstdint>
-#include <fstream>
+#include <iostream>
+#include <stdexcept>
+
 class byte_reader {
-    std::ifstream is;
+    std::istream& is;
 
     template<std::streamsize N>
     std::array<char, N> read_bytes() {
@@ -12,7 +14,7 @@ class byte_reader {
         return buf;
     }
 public:
-    byte_reader(const char* path): is{path, std::ios::binary} {};
+    byte_reader(std::istream& istream): is{istream} {};
     int32_t read_int32_le() {
         auto buf = read_bytes<4>();
         return (int32_t) (
@@ -35,6 +37,6 @@ public:
 
     void skip_string() {
         int32_t len = read_int32_le();
-        is.seekg(len, std::ios::cur);
+        is.ignore(len);
     }
 };

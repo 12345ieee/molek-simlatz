@@ -23,5 +23,15 @@ g++ main_trace.cpp sim.cpp -O2 -s -std=c++23 -o molek-traz
 
 You can try with any compiler and any flags you like.
 
-### Usage (currently)
-```molek-simlatz [file path]```
+### Usage
+```sh
+molek-simlatz [OPTIONS] FILE...
+```
+
+Each file is simulated in order. Processing continues after a file fails, and
+the program exits with a nonzero status if any file fails.
+
+Options:
+- `-h, --help`: Show help and exit
+- `-q, --quiet`: Reduce status output
+- `-T --timeout`: Set the simulation timeout (default 100000)

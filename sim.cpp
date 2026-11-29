@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <fstream>
 #include <stdexcept>
+#include <span>
+#include <spanstream>
 #include <utility>
 
 inline atom sim_state::get_atom(uint8_t pos) {
@@ -423,6 +425,18 @@ void sim_state::step() {
     cycles++;
 }
 
+void sim_state::simulate(uint64_t timeout) {
+    while (true) {
+        step();
+        if (get_output_count() >= 120) {
+            return;
+        }
+        if (get_cycles() >= timeout) {
+            return;
+        }
+    }
+}
+
 sim_state sim_state::from_solution_file(const char* path) {
     if (strcmp(path, "-") == 0) {
         return from_istream(std::cin);
@@ -430,6 +444,11 @@ sim_state sim_state::from_solution_file(const char* path) {
         std::ifstream file_stream{path, std::ios::binary};
         return from_istream(file_stream);
     }
+}
+
+sim_state sim_state::from_data(const char* data, size_t length) {
+    std::ispanstream input{std::span(data, length)};
+    return from_istream(input);
 }
 
 sim_state sim_state::from_istream(std::istream& input) {

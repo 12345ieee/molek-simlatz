@@ -9,17 +9,9 @@ int main(int argc, char* argv[]) {
 
     try {
         sim_state sim = sim_state::from_solution_file(argv[1]);
-        const int timeout = 100000;
+        const uint64_t timeout = 100000;
         try {
-            while (true) {
-                sim.step();
-                if (sim.get_output_count() >= 120) {
-                    break;
-                }
-                if (sim.get_cycles() >= timeout) {
-                    break;
-                }
-            }
+            sim.simulate(timeout);
             if (sim.get_output_count() >= 120) {
                 std::cout << "120th output at cycle " << sim.get_cycles() << std::endl;
                 std::cout << "Disclaimer: No full collision detection" << std::endl;

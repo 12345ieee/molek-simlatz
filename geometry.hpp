@@ -75,13 +75,4 @@ constexpr uint8_t rotate_pos(int8_t dq, int8_t dr, uint8_t dir) {
     return d;
 }
 
-constexpr std::pair<float, float> get_screen_position(uint8_t pos) {
-    int q = pos % 16;
-    int r = pos / 16;
-    return {q * 34.f + r * 17.f, r * 30.f};
-}
-
-constexpr float get_atom_diameter() {
-    return 29.f;
-}
 #endif

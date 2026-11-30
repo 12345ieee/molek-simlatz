@@ -6,8 +6,10 @@
 #include "parts.hpp"
 #include "puzzle.hpp"
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <fstream>
+#include <numbers>
 #include <stdexcept>
 #include <span>
 #include <spanstream>
@@ -194,26 +196,6 @@ void sim_state::step() {
         }
     }
 
-    // TODO: detect collisions
-    // To anyone who wants to help writing this:
-    //
-    // All molecule movements are collected in the movements array with movement_count as length.
-    // Iterate from movement_atom_pos_buf[movement.molecule_begin] to movement_atom_pos_buf[movement.molecule_end]
-    // to iterate over all atom positions in a molecule.
-    // See the move and rotate code below for example usage.
-    //
-    // Atoms that are not moved are not collected and can be only accessed by atom_buf.
-    //
-    // Use get_screen_position(pos) from geometry.hpp to get the position of a cell on the screen.
-    // Use get_atom_diameter() from geometry.hpp to get the diameter of an atom.
-    //
-    // The game samples 100 times every cycle.
-    //
-    // Direction of 0 points to the right. Increases in the ccw direction.
-    {
-
-    }
-
     struct _bond {
         uint8_t pos;
         uint8_t bond_dir; // one of 0, 1, 2
@@ -280,6 +262,110 @@ void sim_state::step() {
         for (int i = 0; i < movement_atom_i; i++) {
             atom_buf[movement_atom_pos_buf[i]] = EMPTY_CELL;
             emitter_dir_map_bond[movement_atom_pos_buf[i]] = 0;
+        }
+        // Detect Collision
+        {
+            struct _coord {
+                float x;
+                float y;
+
+                inline _coord operator+(_coord other) const {
+                    return _coord{x + other.x, y + other.y};
+                }
+
+                inline _coord operator-(_coord other) const {
+                    return _coord{x - other.x, y - other.y};
+                }
+
+                inline _coord operator*(float factor) const {
+                    return _coord{x * factor, y * factor};
+                }
+            };
+
+            constexpr auto get_screen_position = [](uint8_t pos) {
+                int q = pos % 16;
+                int r = pos / 16;
+                return _coord{q * 34.f + r * 17.f, r * 30.f};
+            };
+
+            constexpr auto rotate_position = [](_coord to_rotate, _coord pivot, float theta) {
+                _coord d = to_rotate - pivot;
+                _coord rotated = _coord{
+                    std::cos(theta) * d.x - std::sin(theta) * d.y,
+                    std::sin(theta) * d.x + std::cos(theta) * d.y};
+                return rotated + pivot;
+            };
+
+            constexpr std::array<_coord, 6> dir_to_position_offset = {
+                _coord{34.f, 0.f}, _coord{17.f, 30.f}, _coord{-17.f, 30.f},
+                _coord{-34.f, 0.f}, _coord{-17.f, -30.f}, _coord{17.f, -30.f},
+            };
+
+            constexpr auto is_near_enough = [](_coord a, _coord b) {
+                return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) < 29.f * 29.f;
+            };
+
+            // Fun fact: _coord is 8 bytes, somehow making this buffer the largest used by this sim!
+            std::array<_coord, 127> pos_buf;
+            constexpr int tests_per_cycle = 10;
+            for (int t = 1; t < tests_per_cycle; t++) {
+                for (int i = 0; i < movement_count; i++) {
+                    movement mv = movements[i];
+                    const _coord offset = dir_to_position_offset[mv.dir];
+                    for (uint8_t j = mv.molecule_begin; j < mv.molecule_end; j++) {
+                        uint8_t pos = movement_atom_pos_buf[j];
+                        _coord screen_pos = get_screen_position(pos);
+                        switch(mv.instr) {
+                            case push: screen_pos = screen_pos + offset * ((float)t / tests_per_cycle); break;
+                            case pull: screen_pos = screen_pos - offset * ((float)t / tests_per_cycle); break;
+                            case rotate_l:
+                            case rotate_r: {
+                                float theta = (std::numbers::pi / 3 / tests_per_cycle) * t;
+                                if (mv.instr == rotate_r) {
+                                    theta *= -1.f;
+                                }
+                                _coord pivot = get_screen_position(mv.pivot);
+                                screen_pos = rotate_position(screen_pos, pivot, theta);
+                                break;
+                            }
+                            default:
+                                std::unreachable();
+                        }
+                        pos_buf[j] = screen_pos;
+                    }
+                }
+                // Tests moving molecules against each other in O(n^2)
+                for (int i = 0; i < movement_count; i++) {
+                    movement mv = movements[i];
+                    for (int j = mv.molecule_begin; j < mv.molecule_end; j++) {
+                        for (int k = 0; k < mv.molecule_begin; k++) {
+                            if (is_near_enough(pos_buf[j], pos_buf[k])) {
+                                throw std::runtime_error("Atom-Atom Collision");
+                            }
+                        }
+                    }
+                }
+                // Test moving molecules against atoms not moving on the board in O(n).
+                // I test the four cells that forms the bounding box of the q and r coordinates of the moved atom,
+                // though actually an atom can only touch 3 cells at max.
+                for (int j = 0; j < movement_atom_i; j++) {
+                    _coord pos = pos_buf[j];
+                    float rf = pos.y / 30.f;
+                    float qf = (pos.x - rf * 17.f) / 34.f;
+                    uint8_t floored_pos = coord_to_offset((int8_t)floor(qf), (int8_t)floor(rf));
+                    constexpr uint8_t shape_to_test[4] = {0, 1, 16, 17};
+                    for (int k = 0; k < 4; k++) {
+                        uint8_t static_pos = floored_pos + shape_to_test[k];
+                        if (get_atom(static_pos) != EMPTY_CELL && is_near_enough(pos, get_screen_position(static_pos))) {
+                            if (get_atom(static_pos) == WALL) {
+                                throw std::runtime_error("Atom-Wall Collision");
+                            } else {
+                                throw std::runtime_error("Atom-Atom Collision");
+                            }
+                        }
+                    }
+                }
+            }
         }
         for (int i = 0; i < movement_count; i++) {
             movement mv = movements[i];

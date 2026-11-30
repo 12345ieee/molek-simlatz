@@ -282,6 +282,10 @@ void sim_state::step() {
                 }
             };
 
+            constexpr auto get_screen_position_by_coords = [](int8_t q, int8_t r) {
+                return _coord{q * 34.f + r * 17.f, r * 30.f};
+            };
+
             constexpr auto get_screen_position = [](uint8_t pos) {
                 int q = pos % 16;
                 int r = pos / 16;
@@ -352,11 +356,13 @@ void sim_state::step() {
                     _coord pos = pos_buf[j];
                     float rf = pos.y / 30.f;
                     float qf = (pos.x - rf * 17.f) / 34.f;
-                    uint8_t floored_pos = coord_to_offset((int8_t)floor(qf), (int8_t)floor(rf));
-                    constexpr uint8_t shape_to_test[4] = {0, 1, 16, 17};
+                    int8_t r = floor(rf);
+                    int8_t q = floor(qf);
                     for (int k = 0; k < 4; k++) {
-                        uint8_t static_pos = floored_pos + shape_to_test[k];
-                        if (get_atom(static_pos) != EMPTY_CELL && is_near_enough(pos, get_screen_position(static_pos))) {
+                        int8_t q_test = q + (k >> 1);
+                        int8_t r_test = r + (k & 1);
+                        uint8_t static_pos = coord_to_offset(q_test, r_test);
+                        if (get_atom(static_pos) != EMPTY_CELL && is_near_enough(pos, get_screen_position_by_coords(q_test, r_test))) {
                             if (get_atom(static_pos) == WALL) {
                                 throw std::runtime_error("Atom-Wall Collision");
                             } else {

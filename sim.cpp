@@ -322,7 +322,7 @@ void sim_state::step() {
                     int bonds = bonds_all & 3;   // prio 1, 2 bits
                     uint8_t offset = dir_to_offset[dir];
                     uint8_t other_pos = pos + offset;
-                    if (bonds == 3 || atom_buf[other_pos].energy <= 0) { continue; }
+                    if (bonds == 3 || get_atom(other_pos).energy <= 0) { continue; }
                     uint8_t e_l, e_h;            // prio 2.1 & 2.2, 6 bits total
                     std::tie(e_l, e_h) = std::minmax(atom_buf[pos].get_element(), atom_buf[other_pos].get_element());
                     uint8_t prio_1_2 = bonds << 6 | e_l << 3 | e_h;

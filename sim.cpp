@@ -32,47 +32,6 @@ struct movement {
     uint8_t pivot;
 };
 
-void sim_state::flood_fill_movement_molecule(uint8_t pos, std::array<uint16_t, 200>& emitter_map, uint16_t value, uint8_t& atom_i, std::array<uint8_t, 127>& atom_poss) {
-    emitter_map[pos] = value;
-    atom_poss[atom_i++] = pos;
-    atom atom = atom_buf[pos];
-    auto bonds = atom.bonds;
-    for (int dir = 0; dir < 6; dir++) {
-        auto offset = dir_to_offset[dir];
-        if ((bonds & 3) > 0 && emitter_map[(uint8_t)(pos + offset)] == 0) {
-            flood_fill_movement_molecule((uint8_t)(pos + offset), emitter_map, value, atom_i, atom_poss);
-        }
-        bonds >>= 2;
-    }
-}
-
-void sim_state::flood_fill_min_molecule_pos(uint8_t pos, std::array<uint8_t, 200>& visited, uint8_t& min) {
-    visited[pos] = 1;
-    min = std::min(pos, min);
-    atom atom = atom_buf[pos];
-    auto bonds = atom.bonds;
-    for (int dir = 0; dir < 6; dir++) {
-        auto offset = dir_to_offset[dir];
-        if ((bonds & 3) > 0 && visited[(uint8_t)(pos + offset)] == 0) {
-            flood_fill_min_molecule_pos((uint8_t)(pos + offset), visited, min);
-        }
-        bonds >>= 2;
-    }
-}
-
-void sim_state::flood_fill_erase_molecule(uint8_t pos, std::array<uint8_t, 200>& erased) {
-    auto bonds = atom_buf[pos].bonds;
-    atom_buf[pos] = EMPTY_CELL;
-    erased[pos] = 1;
-    for (int dir = 0; dir < 6; dir++) {
-        auto offset = dir_to_offset[dir];
-        if ((bonds & 3) > 0 && atom_buf[(uint8_t)(pos + offset)] != EMPTY_CELL) {
-            flood_fill_erase_molecule((uint8_t)(pos + offset), erased);
-        }
-        bonds >>= 2;
-    }
-}
-
 void sim_state::step() {
     // Add precursors to the board if all cells are free
     for (int i = 0; i < precursor_count; i++) {
@@ -129,7 +88,23 @@ void sim_state::step() {
             movements[movement_count].molecule_begin = movement_atom_i;
             constexpr uint8_t opposite_dir[6] = {3, 4, 5, 0, 1, 2};
             uint8_t opposite = opposite_dir[emitter.dir];
-            flood_fill_movement_molecule(hit_pos, emitter_dir_map_bond, 0b1000001 << opposite, movement_atom_i, movement_atom_pos_buf);
+            uint8_t curr = movement_atom_i;
+            movement_atom_pos_buf[movement_atom_i++] = hit_pos;
+            emitter_dir_map_bond[hit_pos] = 0b1000001 << opposite;
+            while (curr < movement_atom_i) {
+                uint8_t curr_pos = movement_atom_pos_buf[curr];
+                atom atom = atom_buf[curr_pos];
+                auto bonds = atom.bonds;
+                for (int dir = 0; dir < 6; dir++, bonds >>= 2) {
+                    auto offset = dir_to_offset[dir];
+                    uint8_t neighbor = curr_pos + offset;
+                    if ((bonds & 3) > 0 && emitter_dir_map_bond[neighbor] == 0) {
+                        movement_atom_pos_buf[movement_atom_i++] = neighbor;
+                        emitter_dir_map_bond[neighbor] = 0b1000001 << opposite;
+                    }
+                }
+                curr++;
+            }
             movements[movement_count].molecule_end = movement_atom_i;
             movements[movement_count].dir = emitter.dir;
             movements[movement_count].instr = get_curr_instr(emitter.id);
@@ -440,33 +415,46 @@ void sim_state::step() {
     }
 
     // erase or output
-    std::array<uint8_t, 200> erased = {0};
+    std::array<uint8_t, 200> erase_buf = {0};
+    std::array<uint8_t, 127> poss_to_erase;
+    uint8_t pos_count_to_erase = 0;
     for (int i = 0; i < emitters_by_phase_count[2]; i++) {
         auto emitter_i = emitters_by_phase[2][i];
         auto emitter = emitters[emitter_i];
         uint8_t emitter_grid_pos = hex_pos_to_emitter_pos[emitter.pos];
         uint8_t offset = dir_to_offset[emitter.dir];
         uint8_t hit_pos = emitter_grid_pos + offset;
-        for (; get_atom(hit_pos) == EMPTY_CELL; hit_pos += offset) {
-            if (erased[hit_pos]) {
-                break;
-            }
-        }
+        for (; get_atom(hit_pos) == EMPTY_CELL; hit_pos += offset) {}
 
-        if (erased[hit_pos]) {
+        if (erase_buf[hit_pos]) {
             continue;
         }
 
         if (get_atom(hit_pos) == WALL) {
             continue;
         }
+        uint8_t min_pos = hit_pos;
+        uint8_t curr = pos_count_to_erase;
+        poss_to_erase[pos_count_to_erase++] = hit_pos;
+        erase_buf[hit_pos] = 1;
+        while (curr < pos_count_to_erase) {
+            uint8_t curr_pos = poss_to_erase[curr];
+            atom atom = atom_buf[curr_pos];
+            auto bonds = atom.bonds;
+            for (int dir = 0; dir < 6; dir++, bonds >>= 2) {
+                auto offset = dir_to_offset[dir];
+                uint8_t neighbor = curr_pos + offset;
+                if ((bonds & 3) > 0 && erase_buf[neighbor] == 0) {
+                    min_pos = std::min(neighbor, min_pos);
+                    poss_to_erase[pos_count_to_erase++] = neighbor;
+                    erase_buf[neighbor] = 1;
+                }
+            }
+            curr++;
+        }
+
         if (get_curr_instr(emitter_i) == output) {
             outputs++;
-            uint8_t min_pos = 255;
-            {
-                std::array<uint8_t, 200> visited = {0};
-                flood_fill_min_molecule_pos(hit_pos, visited, min_pos);
-            }
             uint16_t target_begin = puzzles[puzzle_id].target_begin;
             uint8_t variants = puzzles[puzzle_id].target_variants;
             uint8_t target_atoms = puzzles[puzzle_id].atoms;
@@ -490,7 +478,9 @@ void sim_state::step() {
                 throw std::runtime_error("Incorrect Product");
             }
         }
-        flood_fill_erase_molecule(hit_pos, erased);
+    }
+    for (int i = 0; i < pos_count_to_erase; i++) {
+        atom_buf[poss_to_erase[i]] = EMPTY_CELL;
     }
 
     // slide emitters

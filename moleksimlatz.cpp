@@ -61,6 +61,10 @@ bool moleksimlatz_simulate(moleksimlatz* sim, uint32_t cycle_limit) {
     return true;
 }
 
+uint8_t moleksimlatz_get_puzzle_id(const moleksimlatz* sim) {
+    return sim->state->puzzle_id;
+}
+
 uint64_t moleksimlatz_get_cycles(const moleksimlatz* sim) {
     return sim->state->get_cycles();
 }

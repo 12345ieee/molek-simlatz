@@ -16,6 +16,8 @@ void moleksimlatz_destroy(moleksimlatz* sim);
 
 bool moleksimlatz_simulate(moleksimlatz* sim, uint32_t cycle_limit);
 
+uint8_t moleksimlatz_get_puzzle_id(const moleksimlatz* sim);
+
 uint64_t moleksimlatz_get_cycles(const moleksimlatz* sim);
 uint8_t moleksimlatz_get_modules(const moleksimlatz* sim);
 uint8_t moleksimlatz_get_symbols(const moleksimlatz* sim);
